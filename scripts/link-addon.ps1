@@ -3,7 +3,7 @@
 # After that, updating is: git pull, then /reload in game.
 #
 # Usage (PowerShell, from the repo root):
-#   .\scripts\link-addon.ps1 -AddOnsPath "C:\Program Files (x86)\World of Warcraft\<forever folder>\Interface\AddOns"
+#   .\scripts\link-addon.ps1 -AddOnsPath "C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns"
 #
 # The AddOns folder is the one that already contains your Auctionator folder.
 # If you leave -AddOnsPath out, the script looks for it in the usual places.
@@ -28,6 +28,9 @@ if (-not $AddOnsPath) {
                 Where-Object { Test-Path (Join-Path $_ "Auctionator") }
         }
     }
+    # This addon is for WoW: Forever, so prefer its folder when several versions have Auctionator.
+    $forever = @($found | Where-Object { $_ -like "*\_forever_\*" })
+    if ($forever.Count -eq 1) { $found = $forever }
     if ($found.Count -eq 1) {
         $AddOnsPath = $found[0]
     } elseif ($found.Count -gt 1) {

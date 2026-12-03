@@ -4,7 +4,7 @@
 # After that, updating is: git pull, then /reload in game.
 #
 # Usage (macOS or Linux, from the repo root):
-#   ./scripts/link-addon.sh "/Applications/World of Warcraft/<forever folder>/Interface/AddOns"
+#   ./scripts/link-addon.sh "/Applications/World of Warcraft/_forever_/Interface/AddOns"
 #
 # The AddOns folder is the one that already contains your Auctionator folder.
 # If you leave the path out, the script looks under /Applications.
@@ -19,6 +19,13 @@ if [ -z "$addons_path" ]; then
   for dir in "/Applications/World of Warcraft"/*/Interface/AddOns; do
     if [ -d "$dir/Auctionator" ]; then
       found+=("$dir")
+    fi
+  done
+  # This addon is for WoW: Forever, so prefer its folder when several versions have Auctionator.
+  for dir in "${found[@]:-}"; do
+    if [[ "$dir" == */_forever_/* ]]; then
+      found=("$dir")
+      break
     fi
   done
   if [ "${#found[@]}" -eq 1 ]; then
