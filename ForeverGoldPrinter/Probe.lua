@@ -17,7 +17,7 @@ local ADDON_NAME = ...
 local PREFIX = "|cffffd100FGP|r "
 local MAX_LOG_LINES = 800
 local ROWS_PER_FRAME = 2000
-local MAX_SNAPSHOTS = 2
+local MAX_SNAPSHOTS = 4
 
 local db -- set on ADDON_LOADED
 
@@ -601,6 +601,13 @@ events:SetScript("OnEvent", function(_, event, argument)
     db = ForeverGoldPrinterDB
     db.log = db.log or {}
     db.snapshots = db.snapshots or {}
+    -- An earlier probe build saved a normal 500-row search as a snapshot.
+    -- Drop anything that small so scans are only compared with real scans.
+    for index = #db.snapshots, 1, -1 do
+      if (db.snapshots[index].rows or 0) < 1000 then
+        table.remove(db.snapshots, index)
+      end
+    end
     checkSavedVariables()
     installCallHooks()
   elseif event == "PLAYER_LOGIN" then
