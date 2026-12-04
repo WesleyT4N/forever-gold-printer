@@ -33,6 +33,14 @@ local function log(fmt, ...)
   end
 end
 
+-- One failing check must not hide the others, so run each one guarded.
+local function safely(label, fn, ...)
+  local ok, err = pcall(fn, ...)
+  if not ok then
+    log("CHECK FAILED (%s): %s", label, tostring(err))
+  end
+end
+
 local function yesno(value)
   return value and "yes" or "NO"
 end
@@ -64,6 +72,21 @@ local function checkClient()
   local version, build, buildDate, interface = GetBuildInfo()
   log("Client %s build %s, interface %s, project id %s", tostring(version), tostring(build), tostring(interface), tostring(WOW_PROJECT_ID))
   log("Realm '%s', faction %s", tostring(GetRealmName and GetRealmName()), tostring(UnitFactionGroup and UnitFactionGroup("player")))
+  -- Forever has no classic realms, so find something else to key saved data by.
+  local function try(label, fn, ...)
+    if not fn then
+      log("  %s: function missing", label)
+      return
+    end
+    local ok, a, b = pcall(fn, ...)
+    log("  %s: %s, %s", label, ok and tostring(a) or "error", tostring(b))
+  end
+  try("GetNormalizedRealmName", GetNormalizedRealmName)
+  try("GetRealmID", GetRealmID)
+  try("UnitFullName", UnitFullName, "player")
+  try("GetCurrentRegion", GetCurrentRegion)
+  try("C_Seasons.GetActiveSeason", C_Seasons and C_Seasons.GetActiveSeason)
+  try("C_GameRules.IsHardcoreActive", C_GameRules and C_GameRules.IsHardcoreActive)
 end
 
 local function checkSavedVariables()
@@ -128,6 +151,12 @@ local function checkProfessions()
   if GetProfessions then
     local ok, first, second = pcall(GetProfessions)
     log("GetProfessions: ok=%s, slots %s and %s", tostring(ok), tostring(first), tostring(second))
+    if ok and GetProfessionInfo then
+      for _, slot in ipairs({ first, second }) do
+        local infoOk, name, _, rank, maxRank, _, _, skillLine = pcall(GetProfessionInfo, slot)
+        log("  profession slot %s: %s %s/%s (skill line %s)", tostring(slot), infoOk and tostring(name) or "error", tostring(rank), tostring(maxRank), tostring(skillLine))
+      end
+    end
   end
 end
 
@@ -210,11 +239,40 @@ end
 -- Check 4: can we attach our own UI to the auction house window?
 -- ---------------------------------------------------------------------------
 
-local AUCTIONATOR_FRAMES = {
-  "AuctionatorShoppingFrame", "AuctionatorSellingFrame", "AuctionatorCancellingFrame",
-  "AuctionatorConfigFrame", "AuctionatorAHTabsContainer", "AuctionatorTabs_Shopping",
-  "AuctionatorTabs_Selling",
-}
+-- Find Auctionator's real frame names instead of guessing them.
+local function listAuctionatorFrames()
+  local names = {}
+  for key, value in pairs(_G) do
+    if type(key) == "string" and key:find("^Auctionator") and type(value) == "table" and type(value.GetObjectType) == "function" then
+      local ok, objectType = pcall(value.GetObjectType, value)
+      local shown = ok and value.IsShown and value:IsShown()
+      names[#names + 1] = string.format("%s(%s%s)", key, ok and tostring(objectType) or "?", shown and ",shown" or "")
+    end
+  end
+  table.sort(names)
+  log("Auctionator frames in the global table: %d", #names)
+  -- Chat lines have a length limit, so print in small groups.
+  for first = 1, math.min(#names, 120), 6 do
+    log("  %s", table.concat(names, ", ", first, math.min(first + 5, #names)))
+  end
+end
+
+local function listTabs(frame)
+  local tabs = frame.Tabs
+  if type(tabs) ~= "table" then
+    log("AH tabs: frame.Tabs is %s", type(tabs))
+    return
+  end
+  local labels = {}
+  for index, tab in ipairs(tabs) do
+    if type(tab) ~= "table" then
+      tab = {}
+    end
+    local text = tab.GetText and tab:GetText() or (tab.Text and tab.Text.GetText and tab.Text:GetText())
+    labels[#labels + 1] = string.format("%d=%s[%s]", index, tostring(text), tostring(tab.GetName and tab:GetName()))
+  end
+  log("AH tabs (Blizzard list): %s", table.concat(labels, ", "))
+end
 
 local testPanel
 
@@ -226,13 +284,9 @@ local function checkAuctionHouseFrame()
   end
   log("AH window: %s, %s x %s, %s Blizzard tabs", frame:GetName() or "?", math.floor(frame:GetWidth()), math.floor(frame:GetHeight()), tostring(frame.Tabs and #frame.Tabs or frame.numTabs))
 
-  local present, missing = {}, {}
-  for _, name in ipairs(AUCTIONATOR_FRAMES) do
-    local list = _G[name] ~= nil and present or missing
-    list[#list + 1] = name
-  end
-  log("Auctionator frames found: %s", #present > 0 and table.concat(present, ", ") or "none")
-  log("Auctionator frames not found: %s", #missing > 0 and table.concat(missing, ", ") or "none")
+  safely("tabs", listTabs, frame)
+  -- Auctionator adds its tabs a moment after the window opens.
+  C_Timer.After(1, function() safely("auctionator frames", listAuctionatorFrames) end)
 
   if not testPanel then
     local ok, err = pcall(function()
@@ -371,15 +425,152 @@ local function readReplicateRows()
 end
 
 -- ---------------------------------------------------------------------------
+-- Check 6: how does Auctionator's Full Scan actually fetch data?
+--
+-- The first probe saw Auctionator's price database update with no
+-- REPLICATE_ITEM_LIST_UPDATE event. So we watch which query functions get
+-- called and which auction house events fire, and try to build the same
+-- per-item snapshot from browse results.
+-- ---------------------------------------------------------------------------
+
+local WATCHED_CALLS = {
+  "ReplicateItems", "SendBrowseQuery", "RequestMoreBrowseResults", "SendSearchQuery",
+  "SendSellSearchQuery", "SearchForFavorites", "QueryOwnedAuctions",
+}
+local WATCHED_EVENTS = {
+  "REPLICATE_ITEM_LIST_UPDATE", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED",
+  "AUCTION_HOUSE_BROWSE_RESULTS_ADDED", "AUCTION_HOUSE_BROWSE_FAILURE",
+  "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED",
+  "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED",
+  "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_THROTTLED_MESSAGE_QUEUED",
+  "AUCTION_HOUSE_THROTTLED_MESSAGE_SENT", "AUCTION_HOUSE_THROTTLED_MESSAGE_RESPONSE",
+  "AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED", "OWNED_AUCTIONS_UPDATED",
+  "AUCTION_HOUSE_AUCTION_CREATED", "AUCTION_HOUSE_PURCHASE_COMPLETED",
+  "AUCTION_HOUSE_SHOW_NOTIFICATION", "AUCTION_HOUSE_SHOW_FORMATTED_NOTIFICATION",
+  "AUCTION_HOUSE_CLOSED",
+}
+
+local activity = { calls = {}, events = {} }
+local activityTimer = 0
+local hooksInstalled = false
+
+local function takeBrowseSnapshot()
+  if not (C_AuctionHouse and C_AuctionHouse.GetBrowseResults) then
+    return
+  end
+  local ok, results = pcall(C_AuctionHouse.GetBrowseResults)
+  if not ok or type(results) ~= "table" then
+    log("Browse results: could not read (%s)", tostring(results))
+    return
+  end
+  log("Browse results: %d item rows available", #results)
+  if #results == 0 then
+    return
+  end
+  local sample = results[1]
+  local keyFields = sample.itemKey and table.concat(sortedKeys(sample.itemKey), ",") or "no itemKey"
+  log("  row fields: %s; itemKey fields: %s", table.concat(sortedKeys(sample), ","), keyFields)
+  for index = 1, math.min(3, #results) do
+    local row = results[index]
+    local itemID = row.itemKey and row.itemKey.itemID
+    log("  sample: %s, quantity %s, lowest %s", tostring(itemID and GetItemInfo(itemID) or itemID), tostring(row.totalQuantity), formatMoney(row.minPrice))
+  end
+  -- Only a large result set looks like a full scan worth keeping.
+  if #results < 300 then
+    log("  (fewer than 300 rows, so this looks like a normal search; not saved as a snapshot)")
+    return
+  end
+  local snapshot = { time = time(), rows = #results, items = {}, unresolved = 0, source = "browse" }
+  for _, row in ipairs(results) do
+    local itemID = row.itemKey and row.itemKey.itemID
+    if itemID and row.totalQuantity then
+      local entry = snapshot.items[itemID]
+      if not entry then
+        entry = { quantity = 0, auctions = 0, minPrice = nil }
+        snapshot.items[itemID] = entry
+      end
+      entry.quantity = entry.quantity + row.totalQuantity
+      entry.auctions = entry.auctions + 1 -- here: number of item variants, not listings
+      if row.minPrice and row.minPrice > 0 and (not entry.minPrice or row.minPrice < entry.minPrice) then
+        entry.minPrice = row.minPrice
+      end
+    else
+      snapshot.unresolved = snapshot.unresolved + 1
+    end
+  end
+  local snapshots = db.snapshots
+  snapshots[#snapshots + 1] = snapshot
+  while #snapshots > MAX_SNAPSHOTS do
+    table.remove(snapshots, 1)
+  end
+  log("Browse snapshot saved: %d rows, %d unreadable", #results, snapshot.unresolved)
+  if #snapshots >= 2 then
+    printDiff()
+  end
+end
+
+local function flushActivity(token)
+  if token ~= activityTimer then
+    return -- more activity arrived; a later timer will report
+  end
+  local parts = {}
+  for _, name in ipairs(WATCHED_CALLS) do
+    if activity.calls[name] then
+      parts[#parts + 1] = string.format("%s x%d", name, activity.calls[name])
+    end
+  end
+  log("Query calls in the last burst: %s", #parts > 0 and table.concat(parts, ", ") or "none")
+  parts = {}
+  for _, name in ipairs(WATCHED_EVENTS) do
+    if activity.events[name] then
+      parts[#parts + 1] = string.format("%s x%d", name, activity.events[name])
+    end
+  end
+  log("AH events in the last burst: %s", #parts > 0 and table.concat(parts, ", ") or "none")
+  local sawBrowse = activity.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED or activity.events.AUCTION_HOUSE_BROWSE_RESULTS_ADDED
+  activity = { calls = {}, events = {} }
+  if sawBrowse then
+    safely("browse snapshot", takeBrowseSnapshot)
+  end
+end
+
+local function noteActivity(kind, name)
+  activity[kind][name] = (activity[kind][name] or 0) + 1
+  activityTimer = activityTimer + 1
+  local token = activityTimer
+  -- Report once things have been quiet for five seconds.
+  C_Timer.After(5, function() flushActivity(token) end)
+end
+
+local function installCallHooks()
+  if hooksInstalled or not C_AuctionHouse then
+    return
+  end
+  hooksInstalled = true
+  local hooked, failed = {}, {}
+  for _, name in ipairs(WATCHED_CALLS) do
+    local ok = C_AuctionHouse[name] and pcall(hooksecurefunc, C_AuctionHouse, name, function()
+      noteActivity("calls", name)
+    end)
+    local list = ok and hooked or failed
+    list[#list + 1] = name
+  end
+  log("Watching query calls: %s", table.concat(hooked, ", "))
+  if #failed > 0 then
+    log("Could not watch: %s", table.concat(failed, ", "))
+  end
+end
+
+-- ---------------------------------------------------------------------------
 -- Wiring
 -- ---------------------------------------------------------------------------
 
 local function runGeneralChecks()
   log("---- Forever Gold Printer probe ----")
-  checkClient()
-  checkBlizzardApis()
-  checkProfessions()
-  checkAuctionator()
+  safely("client", checkClient)
+  safely("blizzard apis", checkBlizzardApis)
+  safely("professions", checkProfessions)
+  safely("auctionator", checkAuctionator)
   log("Next: open the auction house, then press Auctionator's Full Scan")
 end
 
@@ -388,11 +579,17 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_LOGIN")
 
 -- These may not exist on every client flavour, so register them defensively.
-for _, eventName in ipairs({ "AUCTION_HOUSE_SHOW", "REPLICATE_ITEM_LIST_UPDATE" }) do
-  local ok = pcall(events.RegisterEvent, events, eventName)
-  if not ok then
-    print(PREFIX .. "event not available on this client: " .. eventName)
+local unavailableEvents = {}
+local watchedEventSet = {}
+local function registerSafely(eventName)
+  if not pcall(events.RegisterEvent, events, eventName) then
+    unavailableEvents[#unavailableEvents + 1] = eventName
   end
+end
+registerSafely("AUCTION_HOUSE_SHOW")
+for _, eventName in ipairs(WATCHED_EVENTS) do
+  watchedEventSet[eventName] = true
+  registerSafely(eventName)
 end
 
 events:SetScript("OnEvent", function(_, event, argument)
@@ -402,18 +599,25 @@ events:SetScript("OnEvent", function(_, event, argument)
     db.log = db.log or {}
     db.snapshots = db.snapshots or {}
     checkSavedVariables()
+    installCallHooks()
   elseif event == "PLAYER_LOGIN" then
     -- Wait a moment so Auctionator has finished loading.
     C_Timer.After(3, runGeneralChecks)
   elseif event == "AUCTION_HOUSE_SHOW" then
     log("---- Auction house opened ----")
-    checkAuctionHouseFrame()
-    checkAuctionator()
+    safely("ah frame", checkAuctionHouseFrame)
+    safely("auctionator", checkAuctionator)
     if C_AuctionHouse and C_AuctionHouse.IsThrottledMessageSystemReady then
       log("Throttle ready right now: %s", yesno(C_AuctionHouse.IsThrottledMessageSystemReady()))
     end
-  elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
-    readReplicateRows()
+    if #unavailableEvents > 0 then
+      log("Events this client does not have: %s", table.concat(unavailableEvents, ", "))
+    end
+  elseif watchedEventSet[event] then
+    noteActivity("events", event)
+    if event == "REPLICATE_ITEM_LIST_UPDATE" then
+      safely("replicate rows", readReplicateRows)
+    end
   end
 end)
 
