@@ -454,7 +454,7 @@ local activity = { calls = {}, events = {} }
 local activityTimer = 0
 local hooksInstalled = false
 
-local function takeBrowseSnapshot()
+local function takeBrowseSnapshot(isFullScan)
   if not (C_AuctionHouse and C_AuctionHouse.GetBrowseResults) then
     return
   end
@@ -475,9 +475,11 @@ local function takeBrowseSnapshot()
     local itemID = row.itemKey and row.itemKey.itemID
     log("  sample: %s, quantity %s, lowest %s", tostring(itemID and GetItemInfo(itemID) or itemID), tostring(row.totalQuantity), formatMoney(row.minPrice))
   end
-  -- Only a large result set looks like a full scan worth keeping.
-  if #results < 300 then
-    log("  (fewer than 300 rows, so this looks like a normal search; not saved as a snapshot)")
+  -- Auctionator's Full Scan pages through every item with many
+  -- RequestMoreBrowseResults calls. A normal search does not, and must not be
+  -- saved as a snapshot or the comparison between scans is meaningless.
+  if not isFullScan then
+    log("  (normal search, not a full scan; not saved as a snapshot)")
     return
   end
   local snapshot = { time = time(), rows = #results, items = {}, unresolved = 0, source = "browse" }
@@ -528,9 +530,10 @@ local function flushActivity(token)
   end
   log("AH events in the last burst: %s", #parts > 0 and table.concat(parts, ", ") or "none")
   local sawBrowse = activity.events.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED or activity.events.AUCTION_HOUSE_BROWSE_RESULTS_ADDED
+  local isFullScan = (activity.calls.RequestMoreBrowseResults or 0) >= 10
   activity = { calls = {}, events = {} }
   if sawBrowse then
-    safely("browse snapshot", takeBrowseSnapshot)
+    safely("browse snapshot", takeBrowseSnapshot, isFullScan)
   end
 end
 

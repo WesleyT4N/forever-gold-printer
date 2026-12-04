@@ -1,9 +1,0 @@
-## Interface: 16001
-## Title: Forever Gold Printer
-## Notes: Auction house gold-making helper for WoW: Forever. Builds on Auctionator. (Probe build: checks what the Forever client and Auctionator allow.)
-## Author: WesleyT4N
-## Version: 0.0.2-probe
-## OptionalDeps: Auctionator
-## SavedVariables: ForeverGoldPrinterDB
-
-Probe.lua
