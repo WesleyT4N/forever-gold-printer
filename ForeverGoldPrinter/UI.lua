@@ -285,15 +285,17 @@ addTab("picks", "Opportunities", function(panel, tab)
   end
 
   tab.list = createList(panel, {
-    { "Item", 186 }, { "Type", 72 }, { "Lowest now", 94, "RIGHT" }, { "Buy up to", 94, "RIGHT" },
-    { "Worth", 94, "RIGHT" }, { "Profit", 94, "RIGHT" }, { "Qty", 40, "RIGHT" }, { "Sells", 84, "RIGHT" },
+    { "Item", 170 }, { "Type", 66 }, { "Lowest now", 88, "RIGHT" }, { "Buy up to", 88, "RIGHT" },
+    { "Worth", 88, "RIGHT" }, { "Profit", 88, "RIGHT" }, { "Profit %", 56, "RIGHT" }, { "Qty", 40, "RIGHT" },
+    { "Sells", 80, "RIGHT" },
   }, {
     checks = true,
     rows = 15,
     render = function(pick)
       return {
         ns.Items.ColoredName(pick.id), ns.Strategies.LABELS[pick.kind], ns.Money(pick.price),
-        ns.Money(pick.buyUpTo), ns.Money(pick.value), ns.Money(pick.total), pick.quantityText, pick.speed,
+        ns.Money(pick.buyUpTo), ns.Money(pick.value), ns.Money(pick.total),
+        string.format("%d%%", math.floor(pick.profitEach / pick.price * 100 + 0.5)), pick.quantityText, pick.speed,
       }
     end,
     onEnter = function(row, pick)
