@@ -562,11 +562,7 @@ addTab("settings", "Settings", function(panel, tab)
   tab.ruleset:SetPoint("TOPLEFT", panel, "TOPLEFT", x + 6, y - 6)
   tab.ruleset:SetAutoFocus(false)
   local function saveRuleset(self)
-    local text = self:GetText()
-    if text and text ~= "" and text ~= ns.Char().ruleset then
-      ns.Char().ruleset = text
-      ns.Fire("MARKET_CHANGED")
-    end
+    ns.SetRuleset(self:GetText())
     self:SetText(ns.Char().ruleset)
     self:ClearFocus()
   end

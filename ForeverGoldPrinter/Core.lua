@@ -199,6 +199,27 @@ function ns.MarketKey()
   return string.format("%s-%s-%s", tostring(region), tostring(ns.Char().ruleset), tostring(faction))
 end
 
+-- Change this character's ruleset label. The label names the auction house
+-- this character already uses, so its recorded data moves to the new name
+-- unless that name already has data of its own (another character's ruleset).
+function ns.SetRuleset(label)
+  local char = ns.Char()
+  if not label or label == "" or label == char.ruleset then
+    return false
+  end
+  local oldKey = ns.MarketKey()
+  char.ruleset = label
+  local newKey = ns.MarketKey()
+  local moved = false
+  if ns.db.markets[oldKey] and not ns.db.markets[newKey] then
+    ns.db.markets[newKey] = ns.db.markets[oldKey]
+    ns.db.markets[oldKey] = nil
+    moved = true
+  end
+  ns.Fire("MARKET_CHANGED")
+  return true, moved
+end
+
 -- The market is one auction house: region + ruleset + faction.
 function ns.Market()
   local key = ns.MarketKey()
@@ -377,9 +398,14 @@ commands.ruleset = function(rest)
     ns.Print("Ruleset label for this character: %s. Change it with /fgp ruleset <name>.", ns.Char().ruleset)
     return
   end
-  ns.Char().ruleset = rest
-  ns.Print("Ruleset label set to %s. Price history is kept separately per ruleset and faction.", rest)
-  ns.Fire("MARKET_CHANGED")
+  local changed, moved = ns.SetRuleset(rest)
+  if not changed then
+    ns.Print("Ruleset label is already %s.", ns.Char().ruleset)
+  elseif moved then
+    ns.Print("Ruleset label set to %s. Your recorded prices and ledger moved with it.", rest)
+  else
+    ns.Print("Ruleset label set to %s. Price history is kept separately per ruleset and faction.", rest)
+  end
 end
 
 ns.On("PLAYER_LOGIN", function()

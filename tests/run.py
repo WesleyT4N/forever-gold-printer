@@ -275,7 +275,12 @@ check(market.watch[4], "watchlist add")
 clickButton("Watchlist")
 SlashCmdList.FOREVERGOLDPRINTER("status")
 SlashCmdList.FOREVERGOLDPRINTER("ruleset Other")
-check(NS.MarketKey() == "1-Other-Alliance" and NS.Market().scans == 0, "ruleset switch gives a fresh market")
+check(NS.MarketKey() == "1-Other-Alliance" and NS.Market().scans == 22, "renaming the ruleset keeps the recorded data")
+check(ForeverGoldPrinterDB.markets["1-Pale-Alliance"] == nil, "old market name is gone")
+ForeverGoldPrinterDB.markets["1-Elsewhere-Alliance"] = { history = {}, now = {}, cover = {}, ledger = {}, seenMail = {}, watch = {}, lastScan = 0, scans = 0 }
+SlashCmdList.FOREVERGOLDPRINTER("ruleset Elsewhere")
+check(NS.Market().scans == 0 and ForeverGoldPrinterDB.markets["1-Other-Alliance"].scans == 22, "a name with its own data is not overwritten")
+SlashCmdList.FOREVERGOLDPRINTER("ruleset Other")
 SlashCmdList.FOREVERGOLDPRINTER("ruleset Pale")
 clickButton("Opportunities")
 
