@@ -21,7 +21,7 @@ ns.DEFAULTS = {
   budgetPercent = 25,    -- share of your gold the picks may use in one visit
   perItemPercent = 5,    -- share of your gold any single pick may use
   ahCutPercent = 5,      -- auction house cut taken from a sale
-  minProfitGold = 1,     -- smallest total profit worth showing (flips, disenchant)
+  minProfitSilver = 25,  -- smallest total profit worth showing (flips, disenchant)
   minMarginPercent = 20, -- smallest profit margin worth showing
   flipDiscountPercent = 30, -- how far under the usual price counts as a flip
   sellTargetPercent = 20,   -- gain on a holding that triggers a sell signal
@@ -247,6 +247,10 @@ local function initDB()
   db.log, db.snapshots, db.probe, db.reloads = nil, nil, nil, nil
   db.version = 1
   db.settings = db.settings or {}
+  if db.settings.minProfitGold then -- 0.1.0 kept this in gold
+    db.settings.minProfitSilver = db.settings.minProfitGold * 100
+    db.settings.minProfitGold = nil
+  end
   db.chars = db.chars or {}
   db.items = db.items or {}
   db.markets = db.markets or {}

@@ -145,7 +145,7 @@ function Strategies.Compute(done)
   local gold = ns.Gold()
   local context = {
     cut = ns.Setting("ahCutPercent") / 100,
-    minProfit = ns.Setting("minProfitGold") * 10000,
+    minProfit = ns.Setting("minProfitSilver") * 100,
     minMargin = ns.Setting("minMarginPercent") / 100,
     flipDiscount = ns.Setting("flipDiscountPercent") / 100,
     perItemCap = gold > 0 and gold * ns.Setting("perItemPercent") / 100 or math.huge,

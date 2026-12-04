@@ -498,7 +498,7 @@ end)
 local NUMBER_SETTINGS = {
   { "budgetPercent", "Budget per visit, % of your gold", 1, 100 },
   { "perItemPercent", "Most on one item, % of your gold", 1, 100 },
-  { "minProfitGold", "Smallest profit worth showing, gold", 0, 100000 },
+  { "minProfitSilver", "Smallest profit worth showing, silver", 0, 10000000 },
   { "minMarginPercent", "Smallest profit margin, %", 0, 1000 },
   { "flipDiscountPercent", "Flip: % under the usual price", 5, 95 },
   { "sellTargetPercent", "Holdings: sell signal at % gain", 1, 1000 },
