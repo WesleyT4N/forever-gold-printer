@@ -74,28 +74,90 @@ function Items.FindByName(name)
   return nameIndex[name:lower()]
 end
 
--- Make sure every item in the list is cached. The game loads unknown items in
--- the background, so we ask, wait and ask again a few times.
+-- Make sure every item in the list is cached. The game only knows items it
+-- has seen, and loads the rest from the server when asked, a few hundred at a
+-- time. This works through the list in the background: it asks, moves on, and
+-- comes back to the ones that had not arrived yet.
+local PER_TICK = 80
+local TICK_SECONDS = 0.2
+local MAX_ATTEMPTS = 10
+
+Items.loading = nil -- { total = n, left = n } while a load is running
+
+local generation = 0
+
 function Items.Ensure(itemIDs, done)
-  local missing = {}
-  local pass = 0
-  local function sweep(list)
-    pass = pass + 1
-    missing = {}
-    ns.Batch(list, 250, function(itemID)
-      if not ns.db.items[itemID] and not Items.Get(itemID) then
+  generation = generation + 1
+  local mine = generation
+  local queue, attempts = {}, {}
+  for _, itemID in ipairs(itemIDs) do
+    if not ns.db.items[itemID] then
+      queue[#queue + 1] = itemID
+    end
+  end
+  local total = #queue
+  local gaveUp = 0
+  local requestLoad = C_Item and C_Item.RequestLoadItemDataByID
+  local head = 1
+
+  local function finish()
+    Items.loading = nil
+    ns.Fire("ITEMS_PROGRESS")
+    done(gaveUp, total)
+  end
+
+  local function tick()
+    if mine ~= generation then
+      return -- a newer scan started its own load
+    end
+    local handled = 0
+    while handled < PER_TICK and head <= #queue do
+      local itemID = queue[head]
+      head = head + 1
+      handled = handled + 1
+      if not Items.Get(itemID) then
+        attempts[itemID] = (attempts[itemID] or 0) + 1
+        if attempts[itemID] >= MAX_ATTEMPTS then
+          gaveUp = gaveUp + 1
+        else
+          if requestLoad then
+            pcall(requestLoad, itemID)
+          end
+          queue[#queue + 1] = itemID -- look again after the rest
+        end
+      end
+    end
+    local left = #queue - head + 1
+    if left <= 0 then
+      finish()
+      return
+    end
+    Items.loading = { total = total, left = left }
+    ns.Fire("ITEMS_PROGRESS")
+    C_Timer.After(TICK_SECONDS, tick)
+  end
+
+  if total == 0 then
+    finish()
+  else
+    Items.loading = { total = total, left = total }
+    tick()
+  end
+end
+
+-- After a reload, finish loading anything the last session did not get to.
+ns.On("PLAYER_LOGIN", function()
+  C_Timer.After(5, function()
+    local missing = {}
+    for itemID in pairs(ns.Market().now) do
+      if not ns.db.items[itemID] then
         missing[#missing + 1] = itemID
       end
-    end, function()
-      if #missing == 0 or pass >= 4 then
-        done(#missing)
-      else
-        local again = missing
-        C_Timer.After(1.5, function()
-          sweep(again)
-        end)
-      end
-    end)
-  end
-  sweep(itemIDs)
-end
+    end
+    if #missing > 0 then
+      Items.Ensure(missing, function()
+        ns.Strategies.Compute()
+      end)
+    end
+  end)
+end)

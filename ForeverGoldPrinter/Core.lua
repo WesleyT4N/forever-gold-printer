@@ -247,10 +247,7 @@ local function initDB()
   db.log, db.snapshots, db.probe, db.reloads = nil, nil, nil, nil
   db.version = 1
   db.settings = db.settings or {}
-  if db.settings.minProfitGold then -- 0.1.0 kept this in gold
-    db.settings.minProfitSilver = db.settings.minProfitGold * 100
-    db.settings.minProfitGold = nil
-  end
+  db.settings.minProfitGold = nil -- 0.1.0 kept this in gold; it is silver now
   db.chars = db.chars or {}
   db.items = db.items or {}
   db.markets = db.markets or {}
@@ -260,6 +257,19 @@ local function initDB()
   local char = db.chars[key]
   if not char.ruleset or char.ruleset == "" then
     char.ruleset = defaultRuleset()
+  end
+  -- Drop markets left under a ruleset label no character uses any more.
+  local used = {}
+  for _, entry in pairs(db.chars) do
+    if entry.ruleset then
+      used[entry.ruleset] = true
+    end
+  end
+  for marketKey in pairs(db.markets) do
+    local ruleset = marketKey:match("^[^-]*%-(.*)%-[^-]*$")
+    if ruleset and not used[ruleset] then
+      db.markets[marketKey] = nil
+    end
   end
 end
 

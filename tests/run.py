@@ -41,7 +41,12 @@ function QuietPcall(f, ...) return realPcall(f, ...) end
 
 -- item facts: name, link, quality, ..., vendor price (11), classID (12)
 ItemFacts = {}
+ItemAsks = {}
+C_Item = { RequestLoadItemDataByID = function(id) Requested = (Requested or 0) + 1 end }
 function GetItemInfo(id)
+  -- like the real client: an item it has not seen answers nil the first two times
+  ItemAsks[id] = (ItemAsks[id] or 0) + 1
+  if id >= 100 and ItemAsks[id] <= 2 then return nil end
   local f = ItemFacts[id]
   if not f then return "Item " .. id, "|Hitem:" .. id .. "|h", 1, 1, 1, "", "", 1, "", 0, 0, 7 end
   return f.name, "|Hitem:" .. id .. "|h", f.quality or 1, 1, 1, "", "", 1, "", 0, f.vendor or 0, f.classID or 7
@@ -186,6 +191,10 @@ for day = 1, 10 do
 end
 scan(11, true)
 
+check(Requested and Requested >= 1601, "unknown items were requested from the game")
+local known = 0
+for _ in pairs(ForeverGoldPrinterDB.items) do known = known + 1 end
+check(known == 1606 and NS.Items.loading == nil, "every item ends up cached, got " .. known)
 local market = NS.Market()
 check(market.scans == 21, "scan count " .. tostring(market.scans))
 local history = market.history[3]

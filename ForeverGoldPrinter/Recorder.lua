@@ -165,9 +165,10 @@ function Recorder.Record(rows, source)
     for index = 1, listed do
       ids[index] = order[index]
     end
-    ns.Items.Ensure(ids, function(unknown)
-      recording = false
-      ns.Fire("SCAN_RECORDED", listed, unknown, source)
+    recording = false
+    Recorder.lastListed = listed
+    ns.Items.Ensure(ids, function(unknown, loaded)
+      ns.Fire("SCAN_RECORDED", listed, unknown, loaded)
     end)
   end)
   return true

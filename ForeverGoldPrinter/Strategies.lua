@@ -312,11 +312,14 @@ function Strategies.SellSignalCount()
 end
 
 -- Recompute after every recorded scan and tell the player what was found.
-ns.On("SCAN_RECORDED", function(listed)
+ns.On("SCAN_RECORDED", function(listed, unknown)
   Strategies.Compute(function(out)
     local sells = Strategies.SellSignalCount()
     ns.Print("Scan recorded: %d items. %d picks%s. Type /fgp or press the Gold Printer button.",
       listed or 0, #out, sells > 0 and string.format(", %d holdings ready to sell", sells) or "")
+    if unknown and unknown > 0 then
+      ns.Print("The game could not load details for %d items, so those were not checked.", unknown)
+    end
   end)
 end)
 

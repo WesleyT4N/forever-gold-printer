@@ -241,6 +241,11 @@ end
 
 local function scanLine()
   local market = ns.Market()
+  local loading = ns.Items.loading
+  if loading then
+    return string.format("Scan recorded. Loading item details from the game: %d of %d. Picks appear when this finishes.",
+      loading.total - loading.left, loading.total)
+  end
   if (market.scans or 0) == 0 then
     return "No scan yet. At the auction house, open the Auctionator tab and press Full Scan. Picks appear here when it finishes."
   end
@@ -367,7 +372,9 @@ end, function(tab)
   end
   local market = ns.Market()
   local empty
-  if (market.scans or 0) == 0 then
+  if ns.Items.loading then
+    empty = "Loading item details. Picks appear in a few seconds."
+  elseif (market.scans or 0) == 0 then
     empty = "Nothing to show until the first Full Scan."
   else
     empty = "No picks from the last scan. Flips need 3 days of price history and price cycles need 7; below-vendor and disenchant picks work from the first scan."
@@ -663,6 +670,11 @@ ns.On("OPPORTUNITIES_READY", function()
   end
 end)
 ns.On("LEDGER_CHANGED", UI.Refresh)
+ns.On("ITEMS_PROGRESS", function()
+  if frame and frame:IsShown() and UI.current == "picks" and tabs.picks.status then
+    tabs.picks.status:SetText(scanLine())
+  end
+end)
 ns.On("WATCH_CHANGED", UI.Refresh)
 ns.On("MARKET_CHANGED", function()
   ns.Strategies.results = {}
