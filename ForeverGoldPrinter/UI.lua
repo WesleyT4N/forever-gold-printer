@@ -58,7 +58,9 @@ local function showItemTooltip(owner, itemID, extraLines)
 end
 
 -- A paged list: fixed rows, mouse wheel and Prev / Next buttons.
--- columns: { { title, width, justify } }. options.checks adds a tick box.
+-- columns: { { title, width, justify, sortValue } }. A column with a sortValue
+-- function sorts the list when its header is clicked; a second click reverses
+-- it. options.checks adds a tick box.
 local function createList(parent, columns, options)
   options = options or {}
   local list = { rows = {}, data = {}, offset = 0, columns = columns }
@@ -73,13 +75,92 @@ local function createList(parent, columns, options)
   end
   holder:SetSize(totalWidth, (rowCount + 1) * ROW_HEIGHT + 4)
 
+  list.headers = {}
   local x = left
-  for _, column in ipairs(columns) do
-    local header = label(holder, column[1], "GameFontNormalSmall")
-    header:SetPoint("TOPLEFT", holder, "TOPLEFT", x, 0)
+  for columnIndex, column in ipairs(columns) do
+    local headerButton = CreateFrame("Button", nil, holder)
+    headerButton:SetSize(column[2] - 6, ROW_HEIGHT)
+    headerButton:SetPoint("TOPLEFT", holder, "TOPLEFT", x, 2)
+    local header = label(headerButton, column[1], "GameFontNormalSmall")
+    header:SetPoint("LEFT", headerButton, "LEFT", 0, 0)
     header:SetWidth(column[2] - 6)
     header:SetJustifyH(column[3] or "LEFT")
+    if header.SetWordWrap then
+      header:SetWordWrap(false)
+    end
+    list.headers[columnIndex] = header
+    if column[4] then
+      headerButton:SetScript("OnClick", function()
+        if list.sortColumn == columnIndex then
+          list.sortDescending = not list.sortDescending
+        else
+          list.sortColumn = columnIndex
+          list.sortDescending = true
+        end
+        list.offset = 0
+        list:ApplySort()
+        list:Refresh()
+      end)
+      headerButton:SetScript("OnEnter", function(self)
+        if GameTooltip then
+          GameTooltip:SetOwner(self, "ANCHOR_TOP")
+          GameTooltip:SetText("Click to sort. Click again to reverse.")
+          GameTooltip:Show()
+        end
+      end)
+      headerButton:SetScript("OnLeave", function()
+        if GameTooltip then
+          GameTooltip:Hide()
+        end
+      end)
+    end
     x = x + column[2]
+  end
+
+  function list:ApplySort()
+    for columnIndex, header in ipairs(self.headers) do
+      local mark = ""
+      if columnIndex == self.sortColumn then
+        mark = self.sortDescending and " |cffffffffv|r" or " |cffffffff^|r"
+      end
+      header:SetText(columns[columnIndex][1] .. mark)
+    end
+    local column = self.sortColumn and columns[self.sortColumn]
+    if not column or not column[4] then
+      return
+    end
+    -- Work out each row's value once, and keep the old order between equals.
+    local keyed = {}
+    for index, item in ipairs(self.data) do
+      local ok, value = pcall(column[4], item)
+      if not ok then
+        value = nil
+      end
+      if type(value) == "string" then
+        value = value:lower()
+      end
+      keyed[index] = { item = item, value = value, index = index }
+    end
+    local descending = self.sortDescending
+    table.sort(keyed, function(a, b)
+      local av, bv = a.value, b.value
+      if av ~= bv then
+        if av == nil or bv == nil then
+          return bv == nil -- rows with no value go last either way
+        end
+        if type(av) ~= type(bv) then
+          av, bv = tostring(av), tostring(bv)
+        end
+        if descending then
+          return av > bv
+        end
+        return av < bv
+      end
+      return a.index < b.index
+    end)
+    for index, entry in ipairs(keyed) do
+      self.data[index] = entry.item
+    end
   end
 
   for index = 1, rowCount do
@@ -172,6 +253,7 @@ local function createList(parent, columns, options)
   function list:SetData(data, emptyMessage)
     self.data = data or {}
     self.emptyMessage = emptyMessage
+    self:ApplySort()
     self:Refresh()
   end
 
@@ -239,6 +321,8 @@ end
 
 -- ----- Opportunities --------------------------------------------------------
 
+local SPEED_RANK = { instant = 5, materials = 4, fast = 3, medium = 2, slow = 1 }
+
 local function scanLine()
   local market = ns.Market()
   local loading = ns.Items.loading
@@ -285,9 +369,15 @@ addTab("picks", "Opportunities", function(panel, tab)
   end
 
   tab.list = createList(panel, {
-    { "Item", 170 }, { "Type", 66 }, { "Lowest now", 88, "RIGHT" }, { "Buy up to", 88, "RIGHT" },
-    { "Worth", 88, "RIGHT" }, { "Profit", 88, "RIGHT" }, { "Profit %", 56, "RIGHT" }, { "Qty", 40, "RIGHT" },
-    { "Sells", 80, "RIGHT" },
+    { "Item", 170, nil, function(pick) return ns.Items.Name(pick.id) end },
+    { "Type", 66, nil, function(pick) return pick.kind end },
+    { "Lowest now", 88, "RIGHT", function(pick) return pick.price end },
+    { "Buy up to", 88, "RIGHT", function(pick) return pick.buyUpTo end },
+    { "Worth", 88, "RIGHT", function(pick) return pick.value end },
+    { "Profit", 88, "RIGHT", function(pick) return pick.total end },
+    { "Profit %", 56, "RIGHT", function(pick) return pick.profitEach / pick.price end },
+    { "Qty", 40, "RIGHT", function(pick) return pick.quantity end },
+    { "Sells", 80, "RIGHT", function(pick) return SPEED_RANK[pick.speed] or 0 end },
   }, {
     checks = true,
     rows = 15,
@@ -393,8 +483,12 @@ addTab("holdings", "Holdings", function(panel, tab)
   tab.hint:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, 0)
   tab.hint:SetWidth(WIDTH - 50)
   tab.list = createList(panel, {
-    { "Item", 210 }, { "Held", 50, "RIGHT" }, { "Paid each", 96, "RIGHT" }, { "Lowest now", 96, "RIGHT" },
-    { "After cut", 70, "RIGHT" }, { "What to do", 250 },
+    { "Item", 210, nil, function(holding) return holding.name end },
+    { "Held", 50, "RIGHT", function(holding) return holding.held end },
+    { "Paid each", 96, "RIGHT", function(holding) return holding.averageCost end },
+    { "Lowest now", 96, "RIGHT", function(holding) return holding.now end },
+    { "After cut", 70, "RIGHT", function(holding) return holding.gain end },
+    { "What to do", 250, nil, function(holding) return -holding.rank end },
   }, {
     render = function(holding)
       local gain = holding.gain and string.format("%s%d%%", holding.gain >= 0 and "|cff40ff40+" or "|cffff6060", math.floor(holding.gain * 100 + 0.5)) .. "|r" or "-"
@@ -424,7 +518,11 @@ addTab("ledger", "Ledger", function(panel, tab)
   tab.totals:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, 0)
   tab.totals:SetWidth(WIDTH - 50)
   tab.list = createList(panel, {
-    { "When", 130 }, { "What", 70 }, { "Item", 300 }, { "Qty", 60, "RIGHT" }, { "Gold", 130, "RIGHT" },
+    { "When", 130, nil, function(entry) return entry.t end },
+    { "What", 70, nil, function(entry) return entry.kind end },
+    { "Item", 300, nil, function(entry) return entry.name end },
+    { "Qty", 60, "RIGHT", function(entry) return entry.qty end },
+    { "Gold", 130, "RIGHT", function(entry) return entry.amount end },
   }, {
     render = function(entry)
       local kind = entry.kind == "buy" and "Bought" or (entry.kind == "sell" and "Sold" or "Removed")
@@ -461,8 +559,14 @@ addTab("watch", "Watchlist", function(panel, tab)
   tab.hint:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, 0)
   tab.hint:SetWidth(WIDTH - 50)
   tab.list = createList(panel, {
-    { "Item", 200 }, { "Lowest now", 96, "RIGHT" }, { "Usual", 96, "RIGHT" }, { "Low", 96, "RIGHT" },
-    { "High", 96, "RIGHT" }, { "Days", 44, "RIGHT" }, { "Sells", 90, "RIGHT" }, { "Note", 60 },
+    { "Item", 200, nil, function(entry) return entry.name end },
+    { "Lowest now", 96, "RIGHT", function(entry) return entry.stats.now end },
+    { "Usual", 96, "RIGHT", function(entry) return entry.stats.median end },
+    { "Low", 96, "RIGHT", function(entry) return entry.stats.low end },
+    { "High", 96, "RIGHT", function(entry) return entry.stats.high end },
+    { "Days", 44, "RIGHT", function(entry) return entry.stats.days end },
+    { "Sells", 90, "RIGHT", function(entry) return SPEED_RANK[entry.stats.speed] end },
+    { "Note", 60 },
   }, {
     render = function(entry)
       local stats = entry.stats

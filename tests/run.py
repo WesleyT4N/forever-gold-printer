@@ -228,6 +228,23 @@ local function clickButton(text)
   error("no button " .. text)
 end
 for _, title in ipairs({ "Holdings", "Ledger", "Watchlist", "Settings", "Opportunities" }) do clickButton(title) end
+-- sort by Profit %: highest first, then reversed
+local picksList
+for _, f in ipairs(AllFrames) do
+  if f.kind == "Button" and f.scripts.OnClick and not f.text then
+    for _, fs in ipairs(Texts) do
+      if fs.parent == f and fs.text == "Profit %" then picksList = f end
+    end
+  end
+end
+check(picksList, "Profit % header exists")
+local function percent(pick) return pick.profitEach / pick.price end
+picksList:Click()
+local sorted = NS.Strategies.results
+check(percent(sorted[1]) >= percent(sorted[2]) and percent(sorted[2]) >= percent(sorted[4]), "sorted by profit %, highest first")
+picksList:Click()
+sorted = NS.Strategies.results
+check(percent(sorted[1]) <= percent(sorted[2]) and percent(sorted[2]) <= percent(sorted[4]), "second click reverses")
 clickButton("Tick within budget")
 clickButton("Search ticked in Auctionator")
 check(Sent.search and #Sent.search == 4, "search sent to Auctionator")
