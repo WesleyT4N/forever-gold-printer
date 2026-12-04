@@ -232,9 +232,8 @@ clickButton("Tick within budget")
 clickButton("Search ticked in Auctionator")
 check(Sent.search and #Sent.search == 4, "search sent to Auctionator")
 check(Sent.search[1].isExact and Sent.search[1].maxPrice, "search terms are exact with a price cap")
-check(not ForeverGoldPrinterFrame:IsShown(), "window closes after sending at the auction house")
+check(ForeverGoldPrinterFrame:IsShown(), "window stays open after sending")
 AuctionHouseFrame.shown = false
-SlashCmdList.FOREVERGOLDPRINTER("")
 clickButton("Search ticked in Auctionator")
 check(Sent.list and Sent.list.name == "Gold Printer picks" and #Sent.list.strings == 4, "shopping list saved away from the auction house")
 AuctionHouseFrame.shown = true

@@ -348,9 +348,7 @@ addTab("picks", "Opportunities", function(panel, tab)
         picked[#picked + 1] = pick
       end
     end
-    if ns.Strategies.SendToAuctionator(picked) and ns.IsAuctionHouseOpen() then
-      frame:Hide()
-    end
+    ns.Strategies.SendToAuctionator(picked)
   end)
   search:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 0, 0)
   local within = button(panel, "Tick within budget", 140, function()
@@ -611,14 +609,26 @@ end)
 local function createWindow()
   frame = CreateFrame("Frame", "ForeverGoldPrinterFrame", UIParent, "BasicFrameTemplateWithInset")
   frame:SetSize(WIDTH, HEIGHT)
-  frame:SetPoint("CENTER")
+  local saved = ns.db.windowPosition
+  if saved and saved.point then
+    frame:SetPoint(saved.point, UIParent, saved.relativePoint or saved.point, saved.x or 0, saved.y or 0)
+  else
+    frame:SetPoint("CENTER")
+  end
   frame:SetFrameStrata("HIGH")
   frame:SetMovable(true)
   frame:EnableMouse(true)
   frame:SetClampedToScreen(true)
   frame:RegisterForDrag("LeftButton")
   frame:SetScript("OnDragStart", frame.StartMoving)
-  frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
+  frame:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    -- Remember where the window was dragged to.
+    local point, _, relativePoint, x, y = self:GetPoint(1)
+    if point then
+      ns.db.windowPosition = { point = point, relativePoint = relativePoint, x = x, y = y }
+    end
+  end)
   local title = frame.TitleText or (frame.TitleContainer and frame.TitleContainer.TitleText)
   if not title then
     title = label(frame, nil, "GameFontNormal")
