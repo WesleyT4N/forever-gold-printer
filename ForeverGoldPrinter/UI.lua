@@ -335,7 +335,17 @@ local function scanLine()
   end
   local age = time() - market.lastScan
   local advice = age > 3 * 3600 and " Prices may have moved: run a Full Scan on the Auctionator tab first." or ""
-  return string.format("Last scan %s (%d scans recorded).%s", ns.Ago(market.lastScan), market.scans, advice)
+  local days = ns.Stats.HistoryDays()
+  local function progress(title, needed, ready)
+    if days >= needed then
+      return string.format("%s: |cff40ff40on|r (%s)", title, ready)
+    end
+    return string.format("%s: |cffffd100warming up, %d of %d days|r", title, days, needed)
+  end
+  local warmup = progress("Flips", ns.FLIP_DAYS, string.format("%d%% or more under the usual price", ns.Setting("flipDiscountPercent")))
+    .. ". " .. progress("Price cycles", ns.CYCLE_DAYS, "near the low of a 30% swing") .. "."
+  return string.format("Last scan %s (%d scans recorded).%s\n%s A day counts once it has a scan and is over.",
+    ns.Ago(market.lastScan), market.scans, advice, warmup)
 end
 
 addTab("picks", "Opportunities", function(panel, tab)
@@ -467,7 +477,7 @@ end, function(tab)
   elseif (market.scans or 0) == 0 then
     empty = "Nothing to show until the first Full Scan."
   else
-    empty = "No picks from the last scan. Flips need 3 days of price history and price cycles need 7; below-vendor and disenchant picks work from the first scan."
+    empty = "No picks from the last scan."
     if ns.Strategies.skippedOverCap > 0 then
       empty = empty .. string.format(" %d items were left out because one costs more than your per-item limit.", ns.Strategies.skippedOverCap)
     end

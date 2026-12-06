@@ -93,8 +93,8 @@ local function evaluate(itemID, price, context, out)
   if not stats or not stats.median then
     return
   end
-  if stats.speed == "slow" then
-    return -- a bargain that never sells is not a bargain
+  if stats.turnoverPerDay == 0 then
+    return -- its quantity has never dropped between scans: a bargain that never sells
   end
 
   local affordable = math.max(1, math.floor(context.perItemCap / price))
@@ -104,11 +104,13 @@ local function evaluate(itemID, price, context, out)
   end
 
   local kind, target
-  if context.flips and stats.days >= 3 and price <= stats.median * (1 - context.flipDiscount) then
-    kind, target = "flip", stats.median
-  elseif context.cycles and stats.days >= 7 and stats.low20 > 0
+  -- A price that swings is judged against its swing first; otherwise against
+  -- its usual price.
+  if context.cycles and stats.days >= ns.CYCLE_DAYS and stats.low20 > 0
     and stats.high80 >= stats.low20 * 1.3 and price <= stats.low20 * 1.05 then
     kind, target = "cycle", stats.high80
+  elseif context.flips and stats.days >= ns.FLIP_DAYS and price <= stats.median * (1 - context.flipDiscount) then
+    kind, target = "flip", stats.median
   end
   if not kind then
     return

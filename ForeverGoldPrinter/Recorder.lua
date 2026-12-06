@@ -256,8 +256,39 @@ ns.Stats = Stats
 
 local cache = {}
 
+local historyDays
+
 function Stats.Reset()
   cache = {}
+  historyDays = nil
+end
+
+-- How many earlier days (not today) have a recorded scan. Read from a sample
+-- of items, since every scan touches nearly every item.
+function Stats.HistoryDays()
+  if historyDays then
+    return historyDays
+  end
+  local today = ns.Today()
+  local days, sampled = {}, 0
+  for _, history in pairs(ns.Market().history) do
+    for day in history:gmatch("(%d+):%d+:%d+:%d+:%d+") do
+      day = tonumber(day)
+      if day < today then
+        days[day] = true
+      end
+    end
+    sampled = sampled + 1
+    if sampled >= 400 then
+      break
+    end
+  end
+  local count = 0
+  for _ in pairs(days) do
+    count = count + 1
+  end
+  historyDays = count
+  return count
 end
 ns.On("MARKET_CHANGED", Stats.Reset)
 

@@ -17,13 +17,18 @@ local PREFIX = "|cffffd100Gold Printer|r "
 -- Settings: every player-tunable number lives here, with its default.
 -- ---------------------------------------------------------------------------
 
+-- Days of earlier price history a strategy needs before it can fire. Today
+-- never counts: today's price is what gets compared against the history.
+ns.FLIP_DAYS = 3
+ns.CYCLE_DAYS = 7
+
 ns.DEFAULTS = {
   budgetPercent = 25,    -- share of your gold the picks may use in one visit
   perItemPercent = 5,    -- share of your gold any single pick may use
   ahCutPercent = 5,      -- auction house cut taken from a sale
   minProfitSilver = 10,  -- smallest total profit worth showing (flips, disenchant)
-  minMarginPercent = 20, -- smallest profit margin worth showing
-  flipDiscountPercent = 30, -- how far under the usual price counts as a flip
+  minMarginPercent = 15, -- smallest profit margin worth showing
+  flipDiscountPercent = 20, -- how far under the usual price counts as a flip
   sellTargetPercent = 20,   -- gain on a holding that triggers a sell signal
   historyDays = 30,      -- days of daily price history kept in game
   showVendor = true,

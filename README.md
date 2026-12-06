@@ -47,7 +47,7 @@ Only a change to the `.toc` file or a brand-new file needs a full game restart.
 4. Open your mailbox when auction mail arrives. Purchases and sales are logged from the invoices.
 5. When selling, click an item in Auctionator's **Selling** tab and read the panel on the right.
 
-Below-vendor and disenchant picks work from the first scan. Flips need 3 days of scans and
+Below-vendor and disenchant picks work from the first scan. Flips need 3 earlier days of scans and
 price cycles need 7. Sell speed needs two scans less than 36 hours apart.
 
 Commands: `/fgp` (open the window), `/fgp watch <item link>`, `/fgp unwatch <item link>`,
