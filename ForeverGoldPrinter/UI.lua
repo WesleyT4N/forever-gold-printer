@@ -342,7 +342,7 @@ local function scanLine()
     end
     return string.format("%s: |cffffd100warming up, %d of %d days|r", title, days, needed)
   end
-  local warmup = progress("Flips", ns.FLIP_DAYS, string.format("%d%% or more under the usual price", ns.Setting("flipDiscountPercent")))
+  local warmup = progress("Flips", ns.FLIP_DAYS, string.format("%d%% or more under a steady price", ns.Setting("flipDiscountPercent")))
     .. ". " .. progress("Price cycles", ns.CYCLE_DAYS, "near the low of a 30% swing") .. "."
   return string.format("Last scan %s (%d scans recorded).%s\n%s A day counts once it has a scan and is over.",
     ns.Ago(market.lastScan), market.scans, advice, warmup)
@@ -384,9 +384,9 @@ addTab("picks", "Opportunities", function(panel, tab)
     { "Lowest now", 88, "RIGHT", function(pick) return pick.price end },
     { "Buy up to", 88, "RIGHT", function(pick) return pick.buyUpTo end },
     { "Worth", 88, "RIGHT", function(pick) return pick.value end },
-    { "Profit", 88, "RIGHT", function(pick) return pick.total end },
+    { "Profit each", 88, "RIGHT", function(pick) return pick.total end },
     { "Profit %", 56, "RIGHT", function(pick) return pick.profitEach / pick.price end },
-    { "Qty", 40, "RIGHT", function(pick) return pick.quantity end },
+    { "Up to", 40, "RIGHT", function(pick) return pick.quantity end },
     { "Sells", 80, "RIGHT", function(pick) return SPEED_RANK[pick.speed] or 0 end },
   }, {
     checks = true,
@@ -406,7 +406,7 @@ addTab("picks", "Opportunities", function(panel, tab)
       if pick.own then
         lines[#lines + 1] = "You have auctions of this item up. The cheap listing may be your own."
       end
-      lines[#lines + 1] = "Only the cheapest listing is known. Check the real listings in Auctionator before you buy."
+      lines[#lines + 1] = "Only the cheapest listing is known, so profit is shown for one. \"Up to\" is how many are worth buying if more are listed that low. Check the real listings in Auctionator before you buy."
       lines[#lines + 1] = "Right-click: add to the watchlist."
       showItemTooltip(row, pick.id, lines)
     end,
@@ -431,13 +431,13 @@ addTab("picks", "Opportunities", function(panel, tab)
     local cost, profit, count = 0, 0, 0
     for _, pick in ipairs(ns.Strategies.results) do
       if pick.selected then
-        cost = cost + pick.price * pick.quantity
+        cost = cost + pick.price
         profit = profit + pick.total
         count = count + 1
       end
     end
     local budget, perItem = ns.Strategies.Budget()
-    tab.budget:SetText(string.format("Budget this visit: %s (most on one item: %s). Ticked: %d picks, about %s to buy, about %s expected profit.",
+    tab.budget:SetText(string.format("Budget this visit: %s (most on one item: %s). Ticked: %d picks, about %s to buy one of each, about %s profit if each sells at its usual price.",
       ns.Money(budget), ns.Money(perItem), count, ns.Money(cost), ns.Money(profit)))
   end
 

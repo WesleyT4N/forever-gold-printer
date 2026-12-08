@@ -308,6 +308,7 @@ end
 --   now, quantity          latest scan: lowest price (nil if none) and quantity listed
 --   days                   earlier days with a price (today is left out of "usual")
 --   median, low20, high80, low, high   usual price range over those days
+--   lastPrice              price on the most recent of those days
 --   turnoverPerDay, speed  estimated units leaving per day; "fast" / "medium" / "slow" / nil
 --   cheapDay, dearDay      weekday names, once two weeks of history exist
 function Stats.Get(itemID)
@@ -323,7 +324,7 @@ function Stats.Get(itemID)
   end
   local today = ns.Today()
   local prices, quantitySum, entries, turnover, firstDay = {}, 0, 0, 0, nil
-  local lastDay, lastQuantity
+  local lastDay, lastQuantity, lastPrice
   local weekdaySum, weekdayCount = {}, {}
   for day, price, quantity, sold, scans in history:gmatch("(%d+):(%d+):(%d+):(%d+):(%d+)") do
     day, price, quantity, sold, scans = tonumber(day), tonumber(price), tonumber(quantity), tonumber(sold), tonumber(scans)
@@ -334,6 +335,7 @@ function Stats.Get(itemID)
     lastDay, lastQuantity = day, quantity
     if price > 0 and scans > 0 and day < today then
       prices[#prices + 1] = price
+      lastPrice = price
       local weekday = (day + 4) % 7
       weekdaySum[weekday] = (weekdaySum[weekday] or 0) + price
       weekdayCount[weekday] = (weekdayCount[weekday] or 0) + 1
@@ -346,12 +348,28 @@ function Stats.Get(itemID)
     averageQuantity = entries > 0 and quantitySum / entries or 0,
     lastDay = lastDay,
   }
+  stats.lastPrice = lastPrice -- the most recent earlier day's price
+  local inOrder = {}
+  for index, price in ipairs(prices) do
+    inOrder[index] = price
+  end
   if #prices > 0 then
     table.sort(prices)
     stats.low, stats.high = prices[1], prices[#prices]
     stats.median = percentile(prices, 0.5)
     stats.low20 = percentile(prices, 0.2)
     stats.high80 = percentile(prices, 0.8)
+    -- Has the price ever dipped to its low range and come back to its usual
+    -- level afterwards? A price that only ever went down has not.
+    local dipped = false
+    for _, price in ipairs(inOrder) do
+      if price <= stats.low20 * 1.1 then
+        dipped = true
+      elseif dipped and price >= stats.median then
+        stats.recovered = true
+        break
+      end
+    end
   end
   local coverHours = 0
   for day, hours in pairs(market.cover) do

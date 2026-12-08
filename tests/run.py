@@ -178,6 +178,8 @@ local function scan(day, final, second)
   add(3, second and 100 or 160, final and 25000 or 50000) -- restocked daily, 60 sell between scans
   add(4, second and 60 or 100, (day % 7 < 3 or final) and 10000 or 16000)
   add(5, 3, final and 2000000 or 9000000)
+  add(6, second and 4 or 8, final and 5000 or ((day % 3 == 0) and 400000 or 30000)) -- cheapest listing jumps around
+  add(7, second and 40 or 90, final and 30000 or (100000 - day * 6000))              -- price slides a little every day
   BrowseRows = rows
   Auctionator.EventBus:Fire("full_incremental_scan_complete", rows)
   RunTimers()
@@ -194,7 +196,7 @@ scan(11, true)
 check(Requested and Requested >= 1601, "unknown items were requested from the game")
 local known = 0
 for _ in pairs(ForeverGoldPrinterDB.items) do known = known + 1 end
-check(known == 1606 and NS.Items.loading == nil, "every item ends up cached, got " .. known)
+check(known == 1608 and NS.Items.loading == nil, "every item ends up cached, got " .. known)
 local market = NS.Market()
 check(market.scans == 21, "scan count " .. tostring(market.scans))
 local history = market.history[3]
@@ -215,8 +217,11 @@ check(byKind[3] and byKind[3].kind == "flip", "flip pick: " .. tostring(byKind[3
 check(byKind[4] and byKind[4].kind == "cycle", "cycle pick: " .. tostring(byKind[4] and byKind[4].kind))
 check(not byKind[5], "item over the per-item cap is left out")
 check(not byKind[100], "ordinary item is not a pick")
+check(not byKind[6], "an item whose cheapest listing jumps around is not a flip")
+check(not byKind[7], "an item whose price keeps sliding is not a flip")
 check(#NS.Strategies.results == 4, "exactly four picks, got " .. #NS.Strategies.results)
 check(byKind[3].quantity * byKind[3].price <= 5000000 * 0.05, "suggested quantity respects the per-item cap")
+check(byKind[3].total == byKind[3].profitEach, "profit is shown for one item")
 
 -- the window
 SlashCmdList.FOREVERGOLDPRINTER("")

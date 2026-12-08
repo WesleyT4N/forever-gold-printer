@@ -28,11 +28,12 @@ Strategies.LABELS = {
 Strategies.HELP = {
   vendor = "Listed below the vendor price. Buy it and sell it to any vendor.",
   disenchant = "Listed below the value of its disenchant materials (Auctionator's estimate).",
-  flip = "Listed well under its usual price. Buy it and repost at the usual price.",
+  flip = "Listed well under a price that has been steady for days. Buy it and repost at the usual price. Weapons, armor and thinly listed items are left out.",
   cycle = "Near the low end of its price swing. Buy, hold, and sell near the high end.",
 }
 
 local CLASS_WEAPON, CLASS_ARMOR = 2, 4
+local MIN_LISTED = 20 -- average quantity listed before an item counts as traded in volume
 
 local disenchantCache = {}
 
@@ -96,6 +97,13 @@ local function evaluate(itemID, price, context, out)
   if stats.turnoverPerDay == 0 then
     return -- its quantity has never dropped between scans: a bargain that never sells
   end
+  -- A scan gives one lowest price per item. Weapons and armor come in many
+  -- variants under one item, each priced differently, and few are listed, so
+  -- their "lowest price" jumps around for reasons that are not bargains.
+  -- Flips and cycles are for goods that trade in volume.
+  if info.classID == CLASS_WEAPON or info.classID == CLASS_ARMOR or stats.averageQuantity < MIN_LISTED then
+    return
+  end
 
   local affordable = math.max(1, math.floor(context.perItemCap / price))
   local suggested = math.min(math.max(quantity, 1), affordable)
@@ -107,9 +115,19 @@ local function evaluate(itemID, price, context, out)
   -- A price that swings is judged against its swing first; otherwise against
   -- its usual price.
   if context.cycles and stats.days >= ns.CYCLE_DAYS and stats.low20 > 0
-    and stats.high80 >= stats.low20 * 1.3 and price <= stats.low20 * 1.05 then
+    and stats.high80 >= stats.low20 * 1.3 and price <= stats.low20 * 1.05
+    -- The low has to be a real dip below the usual price, not the usual price
+    -- of an item that only spikes now and then, and it must have bounced back
+    -- from a dip before, so a price that is only sliding does not count.
+    and stats.median >= stats.low20 * 1.15
+    and stats.recovered then
     kind, target = "cycle", stats.high80
-  elseif context.flips and stats.days >= ns.FLIP_DAYS and price <= stats.median * (1 - context.flipDiscount) then
+  elseif context.flips and stats.days >= ns.FLIP_DAYS and price <= stats.median * (1 - context.flipDiscount)
+    -- "Usual price" only means something if the price has been steady. A
+    -- cheapest listing that jumps around (thin gear) or a price that is
+    -- sliding day after day would look like a bargain every time.
+    and stats.high80 <= stats.low20 * 1.3
+    and stats.lastPrice >= stats.median * 0.85 then
     kind, target = "flip", stats.median
   end
   if not kind then
@@ -127,7 +145,10 @@ local function evaluate(itemID, price, context, out)
     id = itemID, kind = kind, price = price,
     buyUpTo = math.floor(target * keep / (1 + context.minMargin)),
     value = target, profitEach = profit, quantity = suggested, quantityText = tostring(suggested),
-    total = profit * suggested, speed = ns.Stats.SpeedText(stats), note = note,
+    -- Only the cheapest listing is known to be at this price, so the profit
+    -- shown is for one. The quantity is how many are worth buying if more
+    -- turn out to be listed that low.
+    total = profit, speed = ns.Stats.SpeedText(stats), note = note,
   }
 end
 
@@ -200,7 +221,7 @@ function Strategies.SelectWithinBudget(list)
   local budget = Strategies.Budget()
   local spent = 0
   for _, pick in ipairs(list) do
-    local cost = pick.price * pick.quantity
+    local cost = pick.price
     if spent + cost <= budget or ns.Gold() == 0 then
       pick.selected = true
       spent = spent + cost
